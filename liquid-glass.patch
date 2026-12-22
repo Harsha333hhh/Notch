@@ -1,12 +1,12 @@
 diff --git a/boringNotch/ContentView.swift b/boringNotch/ContentView.swift
-index 4bccee5..822282f 100644
+index 4bccee5..1741238 100644
 --- a/boringNotch/ContentView.swift
 +++ b/boringNotch/ContentView.swift
 @@ -36,6 +36,8 @@ struct ContentView: View {
      @Default(.useMusicVisualizer) var useMusicVisualizer
  
      @Default(.showNotHumanFace) var showNotHumanFace
-+    @Default(.liquidGlass) var liquidGlass
++    @Default(.notchStyle) var notchStyle
 +    @Default(.liquidGlassTint) var liquidGlassTint
  
      // Shared interactive spring for movement/resizing to avoid conflicting animations
@@ -18,60 +18,116 @@ index 4bccee5..822282f 100644
 -                    .background(.black)
 +                    .modifier(NotchBackground(
 +                        shape: currentNotchShape,
-+                        glass: liquidGlass && vm.notchState == .open,
++                        style: vm.notchState == .open ? notchStyle : .black,
 +                        tint: liquidGlassTint
 +                    ))
                      .clipShape(currentNotchShape)
                      .overlay(alignment: .top) {
                          Rectangle()
 -                            .fill(.black)
-+                            .fill(liquidGlass && vm.notchState == .open ? .clear : .black)
++                            .fill(notchStyle != .black && vm.notchState == .open ? .clear : .black)
                              .frame(height: 1)
                              .padding(.horizontal, topCornerRadius)
                      }
-@@ -658,3 +664,20 @@ struct GeneralDropTargetDelegate: DropDelegate {
+@@ -658,3 +664,35 @@ struct GeneralDropTargetDelegate: DropDelegate {
          .environmentObject(vm)
          .frame(width: vm.notchSize.width, height: vm.notchSize.height)
  }
 +
-+/// Liquid Glass while the notch is open. Closed stays black to blend with the camera housing.
++/// Glass styles apply while the notch is open. Closed stays black to blend with the camera housing.
 +private struct NotchBackground: ViewModifier {
 +    let shape: NotchShape
-+    let glass: Bool
++    let style: NotchStyle
 +    let tint: Double
 +
 +    func body(content: Content) -> some View {
-+        if #available(macOS 26.0, *), glass {
++        if #available(macOS 26.0, *), style == .glass {
 +            content
 +                .background(Color.black.opacity(tint))
 +                .glassEffect(.clear, in: shape)
++        } else if #available(macOS 26.0, *), style == .clear {
++            content
++                .shadow(color: .black.opacity(0.35), radius: 2, y: 1)
++                .glassEffect(.clear.tint(.white.opacity(0.08)), in: shape)
++                .overlay {
++                    shape
++                        .stroke(
++                            LinearGradient(
++                                colors: [.white.opacity(0.55), .white.opacity(0.08), .white.opacity(0.35)],
++                                startPoint: .topLeading, endPoint: .bottomTrailing
++                            ),
++                            lineWidth: 1.5
++                        )
++                        .allowsHitTesting(false)
++                }
 +        } else {
 +            content.background(.black)
 +        }
 +    }
 +}
+diff --git a/boringNotch/components/Calendar/BoringCalendar.swift b/boringNotch/components/Calendar/BoringCalendar.swift
+index ee2fba9..ad0a230 100644
+--- a/boringNotch/components/Calendar/BoringCalendar.swift
++++ b/boringNotch/components/Calendar/BoringCalendar.swift
+@@ -210,6 +210,8 @@ struct CalendarView: View {
+                         )
+                         .frame(width: 20)
+                     }
++                    .opacity(Defaults[.notchStyle] == .black ? 1 : 0)
++                    .allowsHitTesting(Defaults[.notchStyle] == .black)
+                 }
+             }
+ 
+diff --git a/boringNotch/components/Notch/BoringHeader.swift b/boringNotch/components/Notch/BoringHeader.swift
+index b46cbeb..65f86be 100644
+--- a/boringNotch/components/Notch/BoringHeader.swift
++++ b/boringNotch/components/Notch/BoringHeader.swift
+@@ -47,7 +47,7 @@ struct BoringHeader: View {
+                                 vm.toggleCameraPreview()
+                             }) {
+                                 Capsule()
+-                                    .fill(.black)
++                                    .fill(Defaults[.notchStyle] == .black ? Color.black : Color.white.opacity(0.15))
+                                     .frame(width: 30, height: 30)
+                                     .overlay {
+                                         Image(systemName: "web.camera")
+@@ -66,7 +66,7 @@ struct BoringHeader: View {
+                                 
+                             }) {
+                                 Capsule()
+-                                    .fill(.black)
++                                    .fill(Defaults[.notchStyle] == .black ? Color.black : Color.white.opacity(0.15))
+                                     .frame(width: 30, height: 30)
+                                     .overlay {
+                                         Image(systemName: "gear")
 diff --git a/boringNotch/components/Settings/SettingsView.swift b/boringNotch/components/Settings/SettingsView.swift
-index cff23f3..1e0c56d 100644
+index cff23f3..be1d07f 100644
 --- a/boringNotch/components/Settings/SettingsView.swift
 +++ b/boringNotch/components/Settings/SettingsView.swift
-@@ -1164,6 +1164,7 @@ struct Appearance: View {
+@@ -1164,6 +1164,8 @@ struct Appearance: View {
      @Default(.useMusicVisualizer) var useMusicVisualizer
      @Default(.customVisualizers) var customVisualizers
      @Default(.selectedVisualizer) var selectedVisualizer
 +    @Default(.liquidGlassTint) var liquidGlassTint
++    @Default(.notchStyle) var notchStyle
  
      let icons: [String] = ["logo2"]
      @State private var selectedIcon: String = "logo2"
-@@ -1184,6 +1185,17 @@ struct Appearance: View {
+@@ -1184,6 +1186,22 @@ struct Appearance: View {
                  Text("General")
              }
  
 +            Section {
-+                Defaults.Toggle(key: .liquidGlass) {
-+                    Text("Liquid Glass when open")
++                Picker("Notch style", selection: $notchStyle) {
++                    ForEach(NotchStyle.allCases, id: \.self) { style in
++                        Text(style.rawValue)
++                    }
 +                }
-+                Slider(value: $liquidGlassTint, in: 0...0.8) {
-+                    Text("Glass darkness")
++                .pickerStyle(.segmented)
++                if notchStyle == .glass {
++                    Slider(value: $liquidGlassTint, in: 0...0.8) {
++                        Text("Glass darkness")
++                    }
 +                }
 +            } header: {
 +                Text("Liquid Glass")
@@ -81,14 +137,27 @@ index cff23f3..1e0c56d 100644
                  Defaults.Toggle(key: .coloredSpectrogram) {
                      Text("Colored spectrogram")
 diff --git a/boringNotch/models/Constants.swift b/boringNotch/models/Constants.swift
-index 8477434..4bb6edb 100644
+index 8477434..1041140 100644
 --- a/boringNotch/models/Constants.swift
 +++ b/boringNotch/models/Constants.swift
-@@ -102,6 +102,8 @@ extension Defaults.Keys {
+@@ -30,6 +30,12 @@ enum CalendarSelectionState: Codable, Defaults.Serializable {
+     case selected(Set<String>)
+ }
+ 
++enum NotchStyle: String, CaseIterable, Defaults.Serializable {
++    case black = "Black"
++    case glass = "Glass"
++    case clear = "Clear"
++}
++
+ enum HideNotchOption: String, Defaults.Serializable {
+     case always
+     case nowPlayingOnly
+@@ -102,6 +108,8 @@ extension Defaults.Keys {
      static let settingsIconInNotch = Key<Bool>("settingsIconInNotch", default: true)
      static let lightingEffect = Key<Bool>("lightingEffect", default: true)
      static let enableShadow = Key<Bool>("enableShadow", default: true)
-+    static let liquidGlass = Key<Bool>("liquidGlass", default: true)
++    static let notchStyle = Key<NotchStyle>("notchStyle", default: .glass)
 +    static let liquidGlassTint = Key<Double>("liquidGlassTint", default: 0.35)
      static let cornerRadiusScaling = Key<Bool>("cornerRadiusScaling", default: true)
  
